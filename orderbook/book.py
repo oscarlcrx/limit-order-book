@@ -1,7 +1,8 @@
+import heapq
 from collections import deque
 from dataclasses import dataclass, field
 
-from orderbook.order import Order
+from orderbook.order import Order, Side
 
 
 @dataclass
@@ -15,10 +16,64 @@ class PriceLevel:
     def append(self, order: Order) -> None:
         """Add an order to the back of the queue."""
         if order.price != self.price:
-            raise ValueError(f"order price {order.price} != level price {self.price}")
+            raise ValueError(
+                f"order price {order.price} != level price {self.price}"
+            )
         self.orders.append(order)
         self.total_quantity += order.remaining
 
     def is_empty(self) -> bool:
         """Return True if no orders remain at this level."""
         return not self.orders
+
+
+class OrderBook:
+    """A limit order book with price-time priority."""
+
+    def __init__(self) -> None:
+        self._bids: list[int] = []                # heap of negated prices
+        self._asks: list[int] = []                # heap of prices
+        self._bid_levels: dict[int, PriceLevel] = {}
+        self._ask_levels: dict[int, PriceLevel] = {}
+        self._orders: dict[int, Order] = {}       # order_id -> Order
+
+    def add_order(self, order: Order) -> None:
+        """Rest a limit order in the book (no matching yet)."""
+        if order.order_id in self._orders:
+            raise ValueError(f"duplicate order_id {order.order_id}")
+
+        if order.side == Side.BUY:
+            levels = self._bid_levels
+            heap = self._bids
+            key = -order.price
+        else:
+            levels = self._ask_levels
+            heap = self._asks
+            key = order.price
+
+        if order.price not in levels:
+            levels[order.price] = PriceLevel(order.price)
+            heapq.heappush(heap, key)
+
+        levels[order.price].append(order)
+        self._orders[order.order_id] = order
+
+    def best_bid(self) -> int | None:
+        """Return the highest bid price, or None if there are no bids."""
+        if not self._bids:
+            return None
+        return -self._bids[0]
+
+    def best_ask(self) -> int | None:
+        """Return the lowest ask price, or None if there are no asks."""
+        if not self._asks:
+            return None
+        return self._asks[0]
+
+    def spread(self) -> int | None:
+        """Return best ask minus best bid, or None if either side is empty."""
+        bid = self.best_bid()
+        ask = self.best_ask()
+        if bid is None or ask is None:
+            return None
+        return ask - bid
