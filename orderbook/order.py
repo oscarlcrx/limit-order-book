@@ -1,0 +1,37 @@
+from dataclasses import dataclass, field
+from enum import Enum
+
+
+class Side(Enum):
+    """Which side of the book an order sits on."""
+
+    BUY = "buy"
+    SELL = "sell"
+
+
+@dataclass
+class Order:
+    """A limit order submitted to the order book.
+
+    Attributes:
+        order_id: Unique identifier of the order.
+        side: BUY or SELL.
+        price: Limit price in ticks (e.g. cents), as an int to avoid float errors.
+        quantity: Original quantity, never modified after creation.
+        timestamp: Arrival sequence number, used for time priority.
+        remaining: Quantity still unfilled, decreases on partial fills.
+    """
+
+    order_id: int
+    side: Side
+    price: int
+    quantity: int
+    timestamp: int
+    remaining: int = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.quantity <= 0:
+            raise ValueError(f"quantity must be positive, got {self.quantity}")
+        if self.price <= 0:
+            raise ValueError(f"price must be positive, got {self.price}")
+        self.remaining = self.quantity
