@@ -77,3 +77,11 @@ class OrderBook:
         if bid is None or ask is None:
             return None
         return ask - bid
+
+    def _crosses(self, order: Order) -> bool:
+        """Return True if order can trade against the opposite side."""
+        if order.side == Side.BUY:
+            best = self.best_ask()
+            return best is not None and best <= order.price
+        best = self.best_bid()
+        return best is not None and best >= order.price

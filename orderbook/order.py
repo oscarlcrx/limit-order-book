@@ -35,3 +35,13 @@ class Order:
         if self.price <= 0:
             raise ValueError(f"price must be positive, got {self.price}")
         self.remaining = self.quantity
+
+@dataclass(frozen=True)
+class Trade:
+    """A fill between a buy order and a sell order."""
+
+    buy_order_id: int
+    sell_order_id: int
+    price: int        # in ticks, the resting order's price
+    quantity: int
+    timestamp: int
