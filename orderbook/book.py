@@ -23,8 +23,8 @@ class PriceLevel:
         self.total_quantity += order.remaining
 
     def is_empty(self) -> bool:
-        """Return True if no orders remain at this level."""
-        return not self.orders
+        """Return True if no live quantity remains at this level."""
+        return self.total_quantity == 0              # CHANGED
 
 
 class OrderBook:
@@ -38,7 +38,7 @@ class OrderBook:
         self._orders: dict[int, Order] = {}       # order_id -> Order
 
     def add_order(self, order: Order) -> None:
-        """Rest a limit order in the book (no matching yet)."""
+        """Rest a limit order in the book (no matching)."""
         if order.order_id in self._orders:
             raise ValueError(f"duplicate order_id {order.order_id}")
 
@@ -60,18 +60,24 @@ class OrderBook:
 
     def best_bid(self) -> int | None:
         """Return the highest bid price, or None if there are no bids."""
+        # CHANGED: drop stale heap tops whose level was cancelled away.
+        while self._bids and -self._bids[0] not in self._bid_levels:
+            heapq.heappop(self._bids)
         if not self._bids:
             return None
         return -self._bids[0]
 
     def best_ask(self) -> int | None:
         """Return the lowest ask price, or None if there are no asks."""
+        # CHANGED: same lazy cleanup as best_bid.
+        while self._asks and self._asks[0] not in self._ask_levels:
+            heapq.heappop(self._asks)
         if not self._asks:
             return None
         return self._asks[0]
 
     def spread(self) -> int | None:
-        """Return best ask minus best bid, or None if either side is empty."""
+        """Return best ask minus best bid, or None if a side is empty."""
         bid = self.best_bid()
         ask = self.best_ask()
         if bid is None or ask is None:
@@ -97,7 +103,11 @@ class OrderBook:
                 price = self.best_bid()
                 level = self._bid_levels[price]
 
+            # CHANGED: skip cancelled (dead) orders at the front.
+            while level.orders[0].remaining == 0:
+                level.orders.popleft()
             resting = level.orders[0]
+
             qty = min(order.remaining, resting.remaining)
             order.remaining -= qty
             resting.remaining -= qty
@@ -142,3 +152,16 @@ class OrderBook:
             price = min(self._bid_levels)      # worst bid = lowest
         order = Order(order_id, side, price, quantity, timestamp)
         return self._match(order)
+
+    def cancel(self, order_id: int) -> bool:                # CHANGED (new)
+        """Cancel a resting order. Return False if the id is unknown."""
+        order = self._orders.pop(order_id, None)
+        if order is None:
+            return False
+        levels = self._bid_levels if order.side == Side.BUY else self._ask_levels
+        level = levels[order.price]
+        level.total_quantity -= order.remaining
+        order.remaining = 0
+        if level.total_quantity == 0:
+            del levels[order.price]
+        return True
