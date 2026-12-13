@@ -121,3 +121,10 @@ class OrderBook:
                     del self._bid_levels[price]
                     heapq.heappop(self._bids)
         return trades
+
+    def submit_limit(self, order: Order) -> list[Trade]:
+        """Match a limit order, then rest any remainder. Return the trades."""
+        trades = self._match(order)
+        if order.remaining > 0:
+            self.add_order(order)
+        return trades
