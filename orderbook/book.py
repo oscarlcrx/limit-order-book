@@ -2,7 +2,7 @@ import heapq
 from collections import deque
 from dataclasses import dataclass, field
 
-from orderbook.order import Order, Side
+from orderbook.order import Order, Side, Trade
 
 
 @dataclass
@@ -85,3 +85,39 @@ class OrderBook:
             return best is not None and best <= order.price
         best = self.best_bid()
         return best is not None and best >= order.price
+
+    def _match(self, order: Order) -> list[Trade]:
+        """Fill order against the opposite side; return the trades."""
+        trades = []
+        while order.remaining > 0 and self._crosses(order):
+            if order.side == Side.BUY:
+                price = self.best_ask()
+                level = self._ask_levels[price]
+            else:
+                price = self.best_bid()
+                level = self._bid_levels[price]
+
+            resting = level.orders[0]
+            qty = min(order.remaining, resting.remaining)
+            order.remaining -= qty
+            resting.remaining -= qty
+            level.total_quantity -= qty
+
+            if order.side == Side.BUY:
+                buy_id, sell_id = order.order_id, resting.order_id
+            else:
+                buy_id, sell_id = resting.order_id, order.order_id
+            trades.append(Trade(buy_id, sell_id, price, qty, order.timestamp))
+
+            if resting.remaining == 0:
+                level.orders.popleft()
+                del self._orders[resting.order_id]
+
+            if level.is_empty():
+                if order.side == Side.BUY:
+                    del self._ask_levels[price]
+                    heapq.heappop(self._asks)
+                else:
+                    del self._bid_levels[price]
+                    heapq.heappop(self._bids)
+        return trades
