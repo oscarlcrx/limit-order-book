@@ -128,3 +128,17 @@ class OrderBook:
         if order.remaining > 0:
             self.add_order(order)
         return trades
+
+    def submit_market(self, order_id: int, side: Side, quantity: int,
+                      timestamp: int) -> list[Trade]:
+        """Fill as much as possible at any price; never rest the leftover."""
+        if side == Side.BUY:
+            if not self._ask_levels:
+                return []
+            price = max(self._ask_levels)      # worst ask = highest
+        else:
+            if not self._bid_levels:
+                return []
+            price = min(self._bid_levels)      # worst bid = lowest
+        order = Order(order_id, side, price, quantity, timestamp)
+        return self._match(order)
