@@ -1,3 +1,5 @@
+"""Inventory-skewed market maker running on simulated order flow."""
+
 import matplotlib.pyplot as plt
 
 from bench import make_events
@@ -25,6 +27,8 @@ class MarketMaker:
         for order in (self._bid, self._ask):
             if order is None:
                 continue
+            # The book mutates this same Order object, so remaining shows
+            # our fills. Read it BEFORE cancel, which sets it to 0.
             filled = self.size - order.remaining
             if order.side == Side.BUY:
                 self.inventory += filled
@@ -42,9 +46,11 @@ class MarketMaker:
         if bid is None or ask is None:
             return
         center = (bid + ask) / 2 - self.skew * self.inventory
-        my_bid = min(round(center - self.half_spread), ask - 1)  # never cross
+        # Clamp so our quotes never cross the book.
+        my_bid = min(round(center - self.half_spread), ask - 1)
         my_ask = max(round(center + self.half_spread), bid + 1)
-        self._bid = Order(self._next_id, Side.BUY, my_bid, self.size, timestamp)
+        self._bid = Order(self._next_id, Side.BUY, my_bid, self.size,
+                          timestamp)
         self._ask = Order(self._next_id + 1, Side.SELL, my_ask, self.size,
                           timestamp)
         self._next_id += 2
@@ -57,17 +63,21 @@ class MarketMaker:
 
 
 def run(n: int = 20_000) -> tuple[list[float], list[int]]:
+    """Replay n random events with a market maker; return P&L and inventory.
+
+    Note: the mid used to mark P&L includes the market maker's own quotes.
+    """
     book = OrderBook()
     mm = MarketMaker(book, half_spread=15, skew=0.01)
     pnls, inventories = [], []
-    for kind, payload in make_events(n):
+    for i, (kind, payload) in enumerate(make_events(n)):
         if kind == "limit":
             book.submit_limit(payload)
         elif kind == "market":
             book.submit_market(*payload)
         else:
             book.cancel(payload)
-        mm.requote(len(pnls))
+        mm.requote(i)
         bid, ask = book.best_bid(), book.best_ask()
         if bid is not None and ask is not None:
             pnls.append(mm.pnl((bid + ask) / 2))
@@ -77,7 +87,8 @@ def run(n: int = 20_000) -> tuple[list[float], list[int]]:
 
 if __name__ == "__main__":
     pnls, inventories = run()
-    print(f"Final P&L: {pnls[-1]:,.0f} ticks, final inventory: {inventories[-1]}")
+    print(f"Final P&L: {pnls[-1]:,.0f} ticks, "
+          f"final inventory: {inventories[-1]}")
     fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(10, 6))
     ax1.plot(pnls, linewidth=0.8, color="tab:green")
     ax1.set_ylabel("P&L (ticks)")

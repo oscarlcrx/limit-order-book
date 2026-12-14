@@ -1,3 +1,5 @@
+"""Price-time priority limit order book and matching engine."""
+
 import heapq
 from collections import deque
 from dataclasses import dataclass, field
@@ -24,7 +26,7 @@ class PriceLevel:
 
     def is_empty(self) -> bool:
         """Return True if no live quantity remains at this level."""
-        return self.total_quantity == 0              # CHANGED
+        return self.total_quantity == 0
 
 
 class OrderBook:
@@ -60,18 +62,20 @@ class OrderBook:
 
     def best_bid(self) -> int | None:
         """Return the highest bid price, or None if there are no bids."""
-        # CHANGED: drop stale heap tops whose level was cancelled away.
-        while self._bids and -self._bids[0] not in self._bid_levels:
-            heapq.heappop(self._bids)
+        # Lazy deletion: drop levels emptied by cancels once they reach
+        # the top. Invariant: a price is in _bid_levels iff it is in the
+        # heap, exactly once, so the heap never grows on cancel/replace.
+        while self._bids and self._bid_levels[-self._bids[0]].is_empty():
+            del self._bid_levels[-heapq.heappop(self._bids)]
         if not self._bids:
             return None
         return -self._bids[0]
 
     def best_ask(self) -> int | None:
         """Return the lowest ask price, or None if there are no asks."""
-        # CHANGED: same lazy cleanup as best_bid.
-        while self._asks and self._asks[0] not in self._ask_levels:
-            heapq.heappop(self._asks)
+        # Same lazy cleanup and invariant as best_bid.
+        while self._asks and self._ask_levels[self._asks[0]].is_empty():
+            del self._ask_levels[heapq.heappop(self._asks)]
         if not self._asks:
             return None
         return self._asks[0]
@@ -131,6 +135,9 @@ class OrderBook:
 
     def submit_limit(self, order: Order) -> list[Trade]:
         """Match a limit order, then rest any remainder. Return the trades."""
+        # Validate before mutating: a duplicate must not trade first.
+        if order.order_id in self._orders:
+            raise ValueError(f"duplicate order_id {order.order_id}")
         trades = self._match(order)
         if order.remaining > 0:
             self.add_order(order)
@@ -139,6 +146,10 @@ class OrderBook:
     def submit_market(self, order_id: int, side: Side, quantity: int,
                       timestamp: int) -> list[Trade]:
         """Fill as much as possible at any price; never rest the leftover."""
+        if order_id in self._orders:
+            raise ValueError(f"duplicate order_id {order_id}")
+        if quantity <= 0:
+            raise ValueError(f"quantity must be positive, got {quantity}")
         if side == Side.BUY:
             if not self._ask_levels:
                 return []
@@ -150,15 +161,18 @@ class OrderBook:
         order = Order(order_id, side, price, quantity, timestamp)
         return self._match(order)
 
-    def cancel(self, order_id: int) -> bool:                # CHANGED (new)
-        """Cancel a resting order. Return False if the id is unknown."""
+    def cancel(self, order_id: int) -> bool:
+        """Cancel a resting order. Return False if the id is unknown.
+
+        Lazy deletion: the order is marked dead (remaining = 0) instead of
+        being removed from the middle of its deque. An emptied level stays
+        in the dict until best_bid/best_ask pops it from the heap.
+        """
         order = self._orders.pop(order_id, None)
         if order is None:
             return False
-        levels = self._bid_levels if order.side == Side.BUY else self._ask_levels
-        level = levels[order.price]
-        level.total_quantity -= order.remaining
+        levels = (self._bid_levels if order.side == Side.BUY
+                  else self._ask_levels)
+        levels[order.price].total_quantity -= order.remaining
         order.remaining = 0
-        if level.total_quantity == 0:
-            del levels[order.price]
         return True

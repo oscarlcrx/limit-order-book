@@ -9,7 +9,8 @@ priority, a benchmark, an order-flow simulation and a simple market maker.
 - Trades execute at the resting order's price
 - Cancel by order id in O(1), using lazy deletion
 - `best_bid()`, `best_ask()`, `spread()`
-- 12 pytest tests covering the edge cases
+- 19 pytest tests covering the edge cases (duplicate ids, invalid input,
+  multi-level sweeps, cancels)
 - Throughput benchmark and cProfile analysis
 - Order-flow simulation and an inventory-skewed market maker with P&L
 
@@ -47,8 +48,14 @@ Prices are **integer ticks**, never floats, to avoid rounding errors.
 
 **Lazy deletion:** a cancel marks the order dead (`remaining = 0`) instead of
 removing it from the middle of its deque, which would be O(n). Dead orders are
-skipped when they reach the front of the queue, and heap entries for deleted
-price levels are discarded when they reach the top of the heap.
+skipped when they reach the front of the queue. A level emptied by cancels
+stays in the dict until it reaches the top of the heap, where `best_bid()` /
+`best_ask()` remove it. This keeps one invariant: a price is in the level dict
+if and only if it is in the heap, exactly once, so the heap cannot grow when
+orders are cancelled and replaced at the same price.
+
+Orders are validated before anything is matched: a duplicate id or a
+non-positive quantity raises `ValueError` and leaves the book unchanged.
 
 ## Complexity
 m = number of price levels, n = orders at one level.
@@ -58,11 +65,12 @@ m = number of price levels, n = orders at one level.
 | `best_bid` / `best_ask` / `spread` | O(1) amortised |
 | Add a resting order | O(1), or O(log m) if it creates a new level |
 | Cancel | O(1) |
-| Match an order that fills k resting orders across L levels | O(k + L log m) |
+| Match an order that fills k resting orders across L levels, skipping d cancelled ones | O(k + d + L log m) |
 | Market order | O(m) to find the worst opposite price, then as above |
 
-**Trade-off of lazy deletion:** cancels are O(1), but dead orders and stale
-heap entries stay in memory until they reach the front.
+**Trade-off of lazy deletion:** cancels are O(1), but dead orders stay in
+their deque until they reach the front (about 16% of deque entries after the
+benchmark), and emptied levels stay in memory until they reach the top.
 
 ## Performance
 `bench.py` replays 200,000 seeded random events (70% limit, 10% market,
@@ -86,7 +94,7 @@ around a fixed fair value. The average spread is wide (~20 ticks) because no
 participant competes to provide liquidity, which motivates the market maker.
 
 ## Market maker
-Before each event the market maker settles its fills, cancels its quotes and
+After each event the market maker settles its fills, cancels its quotes and
 posts new ones around an inventory-skewed reservation price:
 
 ```
@@ -113,8 +121,11 @@ Quotes are clamped so they never cross the book. P&L is marked to market:
   smaller, but it gives away more edge on each fill.
 - **Caveat:** the order flow has no trend and no informed traders, so these
   profits are much smoother than in a real market.
+- **Caveat:** P&L is marked at a mid that includes the market maker's own
+  quotes (its quote is the best bid or ask in about 30% of events).
 
 ## Running
+Requires Python 3.10+.
 ```
 py -m pip install -r requirements.txt
 py -m pytest -v
@@ -126,4 +137,4 @@ py market_maker.py
 ## Possible improvements
 - O(1) market orders, using a sentinel price instead of `max`/`min` over every level
 - Periodic compaction of deques and heaps to free memory from cancelled orders
-- A more realistic order flow (drifting fair value, informed traders)
+- A more realistic order flow (drifting fair value, informed traders)

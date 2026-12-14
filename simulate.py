@@ -1,3 +1,5 @@
+"""Replay random order flow and plot the mid-price and spread."""
+
 import matplotlib.pyplot as plt
 
 from bench import make_events

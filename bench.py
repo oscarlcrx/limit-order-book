@@ -1,3 +1,5 @@
+"""Throughput benchmark and cProfile analysis of the order book."""
+
 import cProfile
 import pstats
 import random
@@ -10,7 +12,7 @@ N = 200_000
 MID = 10_000
 
 
-def make_events(n: int, seed: int = 42) -> list:
+def make_events(n: int, seed: int = 42) -> list[tuple[str, object]]:
     """Random mix: 70% limit, 10% market, 20% cancel."""
     rng = random.Random(seed)
     events = []
@@ -48,7 +50,7 @@ if __name__ == "__main__":
     elapsed = time.perf_counter() - start
     print(f"{N:,} events in {elapsed:.2f}s -> {N / elapsed:,.0f} events/sec")
 
-    # 2. Profiling: fresh events (run() mutated the old orders),
+    # 2. Profiling: fresh events, because run() mutated the old orders.
     events = make_events(N)
     profiler = cProfile.Profile()
     profiler.enable()

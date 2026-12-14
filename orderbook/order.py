@@ -1,3 +1,5 @@
+"""Order and trade data types for the order book."""
+
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -16,7 +18,7 @@ class Order:
     Attributes:
         order_id: Unique identifier of the order.
         side: BUY or SELL.
-        price: Limit price in ticks (e.g. cents), as an int to avoid float errors.
+        price: Limit price in integer ticks (e.g. cents), never a float.
         quantity: Original quantity, never modified after creation.
         timestamp: Arrival sequence number, used for time priority.
         remaining: Quantity still unfilled, decreases on partial fills.
@@ -30,13 +32,14 @@ class Order:
     remaining: int = field(init=False)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.price, int) or not isinstance(
+                self.quantity, int):
+            raise TypeError("price and quantity must be int (ticks, lots)")
         if self.quantity <= 0:
             raise ValueError(f"quantity must be positive, got {self.quantity}")
         if self.price <= 0:
             raise ValueError(f"price must be positive, got {self.price}")
         self.remaining = self.quantity
-
-
 
 
 @dataclass(frozen=True)
