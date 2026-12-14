@@ -1,5 +1,3 @@
-Here’s a first draft of README.md with what’s true today. Sections still to come are marked TODO. Replace the file’s contents with it:
-
 # Limit Order Book
 
 A limit order book and matching engine in pure Python, with price-time priority.

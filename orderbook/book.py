@@ -84,26 +84,23 @@ class OrderBook:
             return None
         return ask - bid
 
-    def _crosses(self, order: Order) -> bool:
-        """Return True if order can trade against the opposite side."""
-        if order.side == Side.BUY:
-            best = self.best_ask()
-            return best is not None and best <= order.price
-        best = self.best_bid()
-        return best is not None and best >= order.price
-
     def _match(self, order: Order) -> list[Trade]:
         """Fill order against the opposite side; return the trades."""
         trades = []
-        while order.remaining > 0 and self._crosses(order):
+        while order.remaining > 0:
+            # One best-price lookup per iteration (was two via _crosses).
             if order.side == Side.BUY:
                 price = self.best_ask()
+                if price is None or price > order.price:
+                    break
                 level = self._ask_levels[price]
             else:
                 price = self.best_bid()
+                if price is None or price < order.price:
+                    break
                 level = self._bid_levels[price]
 
-            # CHANGED: skip cancelled (dead) orders at the front.
+            # Skip cancelled (dead) orders at the front.
             while level.orders[0].remaining == 0:
                 level.orders.popleft()
             resting = level.orders[0]
